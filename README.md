@@ -412,3 +412,31 @@ Implementation de TIM7 sur STM32L4R5ZI-P :
 - Architecture modulaire inspiree d'AUTOSAR Classic.
 
 Documentation : [Jour 14 - TIM7](docs/Jour_14_TIM7.md)
+
+
+
+## -- Cooperative Scheduler
+
+### Features
+- TIM7 interrupt: 1 ms time base.
+- Cooperative scheduler using a task table.
+- Task_Read: every 10 ms.
+- Task_Status: every 100 ms.
+- ECU states: NORMAL and FAULT.
+- Fault event generated through B1 / EXTI.
+- Modular architecture using App_Init() and App_Process().
+
+### Timing
+- Periodic schedule: last_ms += period_ms.
+- No blocking HAL_Delay() in scheduler tasks.
+- Task execution time target: less than 1 ms.
+
+### Validation
+- STM32L4 firmware builds successfully.
+- UART, LEDs and button tested.
+- NORMAL-to-FAULT transition tested.
+- 10 ms and 100 ms scheduling observed on hardware.
+- PC unit tests postponed.
+
+### Documentation
+See docs/Jour_15_Scheduler.md.
