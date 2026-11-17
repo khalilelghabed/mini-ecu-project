@@ -1,17 +1,25 @@
+
 #include "console.h"
 #include <stdio.h>
 #include <string.h>
 
+/* Initialize the console and clear the input buffer. */
 void console_init(console_t *console)
 {
-    if (console == NULL) {
-       return ;
+    if (console == NULL)
+    {
+        return;
     }
-    console->state = CONSOLE_WAITING ;
-    console->buffer[0]='\0';
-    console->length=0U;
+
+    console->state = CONSOLE_WAITING;
+    console->buffer[0] = '\0';
+    console->length = 0U;
+    console->pwm_duty_percent = 0U;
+    console->motor_duty_percent = 0U;
 }
-static console_command_t console_parse(const char *line)
+
+/* Identify the command entered by the user. */
+static console_command_t console_parse(console_t *console,const char *line)
 {
     if (strcmp(line, "led on") == 0)
     {
@@ -32,11 +40,110 @@ static console_command_t console_parse(const char *line)
     {
         return CMD_VERSION;
     }
+    if (strcmp(line, "pwm auto") == 0)
+    {
+        return CMD_PWM_AUTO;
+    }
+    if (strncmp(line, "pwm ", 4U) == 0)
+    {
+        const char *digits = line + 4;
+        uint16_t value = 0U;
+
+        /* Reject an empty numerical argument. */
+        if (*digits == '\0')
+        {
+            return CMD_PWM_INVALID;
+        }
+
+        /* Convert decimal characters into a number. */
+        while (*digits != '\0')
+        {
+            if (*digits < '0' || *digits > '9')
+            {
+                return CMD_PWM_INVALID;
+            }
+
+            value = (uint16_t)(
+                value * 10U + (uint16_t)(*digits - '0'));
+
+            /* Reject values outside the PWM range. */
+            if (value > 100U)
+            {
+                return CMD_PWM_INVALID;
+            }
+
+            digits++;
+        }
+
+        console->pwm_duty_percent = (uint8_t)value;
+
+        return CMD_PWM_SET;
+    }
+
+    /* Reject malformed commands beginning with "pwm". */
+    if (strncmp(line, "pwm", 3U) == 0)
+    {
+        return CMD_PWM_INVALID;
+    }
+
+/* Recognize the motor stop command. */
+if (strcmp(line, "motor stop") == 0)
+{
+    return CMD_MOTOR_STOP;
+}
+
+/* Recognize the motor status command. */
+if (strcmp(line, "motor status") == 0)
+{
+    return CMD_MOTOR_STATUS;
+}
+
+/* Extract the percentage from a motor command. */
+if (strncmp(line, "motor ", 6U) == 0)
+{
+    const char *digits = line + 6;
+    uint16_t value = 0U;
+
+    if (*digits == '\0')
+    {
+        return CMD_MOTOR_INVALID;
+    }
+
+    /* Convert ASCII digits into a percentage. */
+    while (*digits != '\0')
+    {
+        if (*digits < '0' || *digits > '9')
+        {
+            return CMD_MOTOR_INVALID;
+        }
+
+        value = (uint16_t)(
+            value * 10U + (uint16_t)(*digits - '0'));
+
+        if (value > 100U)
+        {
+            return CMD_MOTOR_INVALID;
+        }
+
+        digits++;
+    }
+
+    console->motor_duty_percent = (uint8_t)value;
+
+    return CMD_MOTOR_SET;
+}
+
+/* Reject malformed motor commands. */
+if (strncmp(line, "motor", 5U) == 0)
+{
+    return CMD_MOTOR_INVALID;
+}
+
 
     return CMD_UNKNOWN;
 }
 
-
+/* Receive characters and build a complete UART command. */
 console_command_t console_process_char(console_t *console, char character)
 {
     if (console == NULL)
@@ -47,32 +154,36 @@ console_command_t console_process_char(console_t *console, char character)
     switch (console->state)
     {
         case CONSOLE_WAITING:
-            if (character == '\r' || character == '\n' ||
-             character == '\b' || character == '\x7F')
-           {
-             return CMD_NONE;
-           }
 
-    	   console->buffer[0] = character;
-           console->length = 1U;
-           console->buffer[1] = '\0';
-           console->state = CONSOLE_RECEIVING;
+            /* Ignore newline and backspace when the buffer is empty. */
+            if (character == '\r' || character == '\n' ||
+                character == '\b' || character == '\x7F')
+            {
+                return CMD_NONE;
+            }
+
+            /* Start receiving a new command. */
+            console->buffer[0] = character;
+            console->length = 1U;
+            console->buffer[1] = '\0';
+            console->state = CONSOLE_RECEIVING;
             break;
 
         case CONSOLE_RECEIVING:
 
-            /* 1. Detecter la fin de ligne */
+            /* Parse the command when Enter is pressed. */
             if (character == '\r' || character == '\n')
-            {   
-                console_command_t cmd = console_parse(console->buffer);
+            {
+                console_command_t cmd = console_parse(console, console->buffer);
+
                 console->state = CONSOLE_WAITING;
                 console->length = 0U;
                 console->buffer[0] = '\0';
-                
+
                 return cmd;
             }
 
-            /* 2. Gerer Backspace */
+            /* Remove the last character when Backspace is pressed. */
             if (character == '\b' || character == '\x7F')
             {
                 if (console->length > 0U)
@@ -89,26 +200,22 @@ console_command_t console_process_char(console_t *console, char character)
                 return CMD_NONE;
             }
 
-            /* 3. Verifier si le buffer est plein */
+            /* Prevent buffer overflow and reserve space for '\0'. */
             if (console->length >= CONSOLE_BUFFER_SIZE - 1U)
             {
                 console->state = CONSOLE_DISCARDING;
-
                 return CMD_NONE;
             }
 
-            /* 4. Ajouter le caractere au buffer */
+            /* Add the received character to the buffer. */
             console->buffer[console->length] = character;
             console->length++;
-
-            /* 5. Terminer la chaine */
             console->buffer[console->length] = '\0';
-
             break;
 
         case CONSOLE_DISCARDING:
 
-            /* Ignorer les caracteres jusqu'a la fin de ligne */
+            /* Ignore an oversized command until Enter is pressed. */
             if (character == '\r' || character == '\n')
             {
                 console->state = CONSOLE_WAITING;
@@ -127,11 +234,8 @@ console_command_t console_process_char(console_t *console, char character)
     return CMD_NONE;
 }
 
-
-const char *console_response(
-    console_command_t cmd,
-    bool led_on
-)
+/* Return the UART response for a completed command. */
+const char *console_response(console_command_t cmd, bool led_on)
 {
     switch (cmd)
     {
@@ -157,9 +261,17 @@ const char *console_response(
         case CMD_TOO_LONG:
             return "ERROR: Command too long";
 
+        case CMD_PWM_SET:
+            return "OK: PWM updated";
+
+        case CMD_PWM_AUTO:
+            return "OK: PWM automatic mode";
+
+        case CMD_PWM_INVALID:
+            return "ERROR: PWM duty must be 0 to 100";
+
         case CMD_NONE:
         default:
             return "";
     }
 }
-

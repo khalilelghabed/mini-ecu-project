@@ -21,7 +21,16 @@ typedef enum
     CMD_STATUS,
     CMD_VERSION,
     CMD_UNKNOWN,
-    CMD_TOO_LONG
+    CMD_TOO_LONG,
+
+    CMD_PWM_SET,
+    CMD_PWM_AUTO,
+    CMD_PWM_INVALID,
+
+    CMD_MOTOR_SET,
+    CMD_MOTOR_STOP,
+    CMD_MOTOR_STATUS,
+    CMD_MOTOR_INVALID,
 } console_command_t;
 
 typedef struct
@@ -29,6 +38,10 @@ typedef struct
     console_state_t state;
     char buffer[CONSOLE_BUFFER_SIZE];
     uint8_t length;
+     /* Last valid PWM percentage received. */
+    uint8_t pwm_duty_percent;
+
+    uint8_t motor_duty_percent;
 } console_t;
 
 void console_init(console_t *console);
