@@ -16,16 +16,21 @@
 #include "hal/log.h"
 #include "hal/timer.h"
 #include "hal/uart.h"
+#include "app/adxl345.h"
 
 #include "os/sched.h"
 #include "app/pwm_demo.h"
 #include "hal/pwm.h"
 #include "app/motor_control.h"
-
+#include "hal/adc.h"
+#include "app/sensor.h"
+#include "hal/spi.h"
 /* Private application data */
 static console_t s_console;
 static can_frame_t s_frame;
-
+static uint32_t s_last_adc_print_ms = 0U;
+static bool s_adxl345_ready = false;
+static uint32_t s_last_adxl345_ms = 0U;
 /* Select which application module controls TIM15. */
 typedef enum
 {
@@ -57,64 +62,10 @@ static void App_HandleCommand(console_command_t cmd)
             break;
         
         case CMD_PWM_SET:
-
- 
-            /* Prevent switching while the motor is still running. */
-            if (s_output_mode == ECU_OUTPUT_MOTOR &&
-                (MotorControl_GetTarget() != 0U ||
-                MotorControl_GetAppliedDuty() != 0U))
-            {
-                log_print(
-                    "ERROR: Send motor stop and wait for 0%%\r\n");
-                return;
-            }
-
-            /* Apply the requested PWM duty cycle. */
-            if (PwmDemo_SetManualDuty(
-                    s_console.pwm_duty_percent))
-            {
-                s_output_mode = ECU_OUTPUT_PWM_DEMO;
-
-                log_print(
-                    "OK: PWM duty cycle: %u%%\r\n",
-                    (unsigned int)s_console.pwm_duty_percent);
-            }
-            else
-            {
-                log_print(
-                    "ERROR: PWM unavailable or ECU FAULT\r\n");
-            }
-
-            return;
-            
         case CMD_PWM_AUTO:
-
-                     /* Prevent switching while the motor is still running. */
-                    if (s_output_mode == ECU_OUTPUT_MOTOR &&
-                        (MotorControl_GetTarget() != 0U ||
-                        MotorControl_GetAppliedDuty() != 0U))
-                    {
-                        log_print(
-                            "ERROR: Send motor stop and wait for 0%%\r\n");
-                        return;
-                    }
-
-                    /* Restart automatic LED brightness control. */
-                    if (PwmDemo_SetAuto(timer_get_ms()))
-                    {
-                        s_output_mode = ECU_OUTPUT_PWM_DEMO;
-
-                        log_print(
-                            "OK: PWM automatic mode enabled\r\n");
-                    }
-                    else
-                    {
-                        log_print(
-                            "ERROR: PWM unavailable or ECU FAULT\r\n");
-                    }
-
-                    return;
-            case CMD_MOTOR_SET:
+            log_print("ERROR: PWM demo disabled\r\n");
+            return;
+       case CMD_MOTOR_SET:
 
                 /* Reject motor requests during an ECU fault. */
                 if (App_GetState() == ECU_STATE_FAULT)
@@ -228,6 +179,7 @@ void App_Init(void)
         log_print("[ERROR] TIM7 start failed\r\n");
         Error_Handler();
     }
+    s_last_adc_print_ms = timer_get_ms();
 
     led_blink_init();
 
@@ -236,16 +188,55 @@ void App_Init(void)
                timer_get_ms());
 
     log_print("[INFO] Mini ECU STM32L4 started\r\n");
-    if (!PwmDemo_Init(timer_get_ms()))
+    // Start PWM with zero duty.
+    if (!pwm_start())
     {
-        log_print("[ERROR] PWM start failed\r\n");
+        Error_Handler();
     }
-    /* Initialize the motor controller without activating it. */
+
+    // Initialize motor control.
     MotorControl_Init(timer_get_ms());
 
-     s_output_mode = ECU_OUTPUT_PWM_DEMO;
+    // Select motor control mode.
+    s_output_mode = ECU_OUTPUT_MOTOR;
+/* Calibrate ADC1 before its first conversion */
+   if (!adc_init())
+    {
+    log_print("[ERROR] ADC calibration failed\r\n");
+    Error_Handler();
+   }
+
+   log_print("[INFO] ADC1 calibrated\r\n");
+   /* Initialize ADXL345 */
+s_adxl345_ready = ADXL345_Init();
+
+if (s_adxl345_ready)
+{
+    uint8_t power_ctl = 0U;
+
+    if (ADXL345_ReadRegister(0x2DU, &power_ctl))
+    {
+        log_print(
+            "[ADXL345] POWER_CTL = 0x%02X\r\n",
+            (unsigned int)power_ctl
+        );
+    }
+
+    log_print(
+        "[ADXL345] Measurement mode enabled\r\n"
+    );
+}
+else
+{
+    log_print(
+        "[ADXL345] Initialization failed\r\n"
+    );
 }
 
+s_last_adxl345_ms = timer_get_ms();
+
+   }
+  
 
 
 
@@ -276,6 +267,26 @@ void App_Process(void)
     Exti_Process(now_ms, button_high);
 
     sched_run(now_ms);
+    /* ADC diagnostic display every 500 ms */
+    if ((uint32_t)(now_ms - s_last_adc_print_ms) >= 500U)
+    {
+        s_last_adc_print_ms = now_ms;
+
+        /* uint16_t adc_value = 0U;
+        log_print("[ADC] Raw = %u\r\n",
+                              (unsigned int)adc_value);
+        if (Sensor_GetRaw(&adc_value))
+        {
+            log_print("[ADC] Raw = %u\r\n",
+                      (unsigned int)adc_value);
+        }
+        else
+        {
+            log_print("[ADC] Read error\r\n");
+        }*/
+    }
+
+
     
     led_blink_process();
 
@@ -288,5 +299,37 @@ void App_Process(void)
     {
         PwmDemo_Process(now_ms);
     }
+    /* Read ADXL345 every 200 ms */
+uint32_t adxl_now_ms = timer_get_ms();
+
+if (s_adxl345_ready &&
+    (uint32_t)(adxl_now_ms - s_last_adxl345_ms)
+        >= 2000U)
+{
+    s_last_adxl345_ms = adxl_now_ms;
+
+    adxl345_axes_t axes;
+
+    if (ADXL345_ReadXYZ(&axes))
+    {
+        /* Approximate conversion: 3.9 mg/LSB */
+        int32_t x_mg = ((int32_t)axes.x * 39L) / 10L;
+        int32_t y_mg = ((int32_t)axes.y * 39L) / 10L;
+        int32_t z_mg = ((int32_t)axes.z * 39L) / 10L;
+
+        log_print(
+            "[ADXL345] X=%ld mg | Y=%ld mg | Z=%ld mg\r\n",
+            (long)x_mg,
+            (long)y_mg,
+            (long)z_mg
+        );
+    }
+    else
+    {
+        log_print(
+            "[ADXL345] SPI read error\r\n"
+        );
+    }
+}
 
 }

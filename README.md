@@ -440,3 +440,198 @@ Documentation : [Jour 14 - TIM7](docs/Jour_14_TIM7.md)
 
 ### Documentation
 See docs/Jour_15_Scheduler.md.
+
+##  ADC: Potentiometer Acquisition
+
+
+### Objective
+Acquire an analog signal from a potentiometer using
+ADC1 on the STM32 NUCLEO-L4R5ZI-P and convert it
+into a PWM motor command.
+
+### Hardware Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Board | NUCLEO-L4R5ZI-P |
+| ADC | ADC1 |
+| Channel | ADC1_IN1 |
+| Input pin | PC0 (A1) |
+| Resolution | 12 bits |
+| Input range | 0 to 3.3 V |
+| Sampling time | 47.5 ADC cycles |
+| Trigger | Software |
+| Acquisition | Polling |
+
+### Software Architecture
+
+Potentiometer
+    |
+    v
+ADC1 (PC0)
+    |
+    v
+adc.c / adc.h
+    |
+    v
+Task_Read() - 10 ms
+    |
+    v
+MotorControl_SetTarget()
+    |
+    v
+motor_control.c
+    |
+    v
+pwm.c - TIM15 CH1
+    |
+    v
+DC Motor
+
+### Main Features
+
+- ADC calibration during initialization.
+- 12-bit analog-to-digital conversion.
+- Periodic ADC reading every 10 ms.
+- ADC values mapped to 0-30% target PWM duty.
+- Integration with the existing motor-control ramp.
+- Modular implementation without application
+  logic inside main.c.
+
+### Validation Results
+
+| Test | Result |
+|---|---|
+| ADC calibration | PASS |
+| Minimum ADC reading | 353-355 |
+| Maximum ADC reading | 4089-4095 |
+| Potentiometer variation | PASS |
+| Real motor controlled through PWM | PASS |
+
+### Limitations
+
+- PWM duty is a motor command, not an RPM measurement.
+- Moving-average filtering is not yet implemented.
+- Python plotting from UART data is pending.
+- The dedicated sensor.c module was not retained
+  for this simple ADC-to-motor implementation.
+
+### Documentation
+
+[ADC and Potentiometer](docs/ADC_Potentiometer.md)
+
+---
+
+##  SPI: ADXL345 Accelerometer
+
+### Objective
+
+Implement SPI communication between the STM32
+NUCLEO-L4R5ZI-P and an ADXL345 accelerometer.
+
+Read the sensor identification register, configure
+its operating mode, and acquire acceleration data.
+
+### SPI Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Peripheral | SPI1 |
+| Mode | Full-Duplex Master |
+| CPOL | High |
+| CPHA | 2 Edge |
+| SPI Mode | Mode 3 |
+| Data Size | 8 bits |
+| First Bit | MSB First |
+| NSS | Software |
+| CS pin | PD14 |
+
+### Hardware Connections
+
+| ADXL345 | STM32 |
+|---|---|
+| VCC | 3.3V |
+| GND | GND |
+| SCL | PA5 - SPI1_SCK |
+| SDA | PA7 - SPI1_MOSI |
+| SDO | PA6 - SPI1_MISO |
+| CS | PD14 - GPIO Output |
+
+### Software Architecture
+
+ecu_app.c
+    |
+    v
+adxl345.c / adxl345.h
+    |
+    v
+spi.c / spi.h
+    |
+    v
+SPI1 Peripheral
+    |
+    v
+ADXL345
+
+### Main Features
+
+- Full-duplex SPI communication.
+- Software Chip Select control.
+- Register read and write operations.
+- ADXL345 identification verification.
+- Measurement mode configuration.
+- Multibyte acquisition of X, Y and Z.
+- UART display of acceleration in mg.
+
+### Sensor Configuration
+
+| Register | Address | Value |
+|---|---|---|
+| DEVID | 0x00 | 0xE5 |
+| POWER_CTL | 0x2D | 0x08 |
+| DATA_FORMAT | 0x31 | 0x08 |
+
+The X/Y/Z acceleration data is read from
+registers 0x32 to 0x37.
+
+### Validation Results
+
+| Test | Result |
+|---|---|
+| SPI communication | PASS |
+| DEVID = 0xE5 | PASS |
+| ADXL345 identification | PASS |
+| X/Y/Z data acquisition | PASS |
+| UART display | PASS |
+| Stationary measurements | PASS |
+| Controlled 90-degree tilt | Pending |
+| Logic analyzer capture | Pending |
+
+Example of measured data:
+
+    [SPI] DEVID = 0xE5
+    [SPI] ADXL345 detected!
+
+    [ADXL345] X=3 mg | Y=218 mg | Z=951 mg
+
+The sensor measures acceleration along three axes.
+Stationary readings also contain the effect of gravity.
+
+### Documentation
+
+[SPI and ADXL345](docs/SPI_ADXL345.md)
+
+---
+
+## Hardware Validation Summary
+
+| Functionality | Status |
+|---|---|
+| ADC1 acquisition | Validated |
+| Potentiometer-controlled motor PWM | Validated |
+| SPI1 communication | Validated |
+| ADXL345 identification | Validated |
+| Acceleration X/Y/Z acquisition | Validated |
+
+The ADC and SPI tests above were carried out on the
+physical STM32 NUCLEO-L4R5ZI-P board.
