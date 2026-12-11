@@ -635,3 +635,41 @@ Stationary readings also contain the effect of gravity.
 
 The ADC and SPI tests above were carried out on the
 physical STM32 NUCLEO-L4R5ZI-P board.
+
+## ADC Acquisition with Circular DMA
+
+The Mini-ECU supports timer-triggered analog acquisition
+using ADC1 and DMA in Circular mode.
+
+### Features
+
+- 12-bit ADC acquisition on PC0 (ADC1_IN1)
+- Automatic conversion triggering using TIM2
+- Acquisition frequency: 100 Hz
+- Peripheral-to-Memory DMA transfers
+- Circular single-sample buffer
+- Non-blocking ADC sample reading
+- LED control using an ADC threshold
+- UART monitoring of ADC measurements
+- CPU cycle measurement using DWT
+
+### Hardware Validation
+
+The feature was successfully tested on the
+STM32 NUCLEO-L4R5ZI-P.
+
+The LED turns ON when the ADC value reaches 2048
+and turns OFF below this threshold.
+
+The measured execution time for retrieving the
+latest DMA sample through the sensor interface
+was 144 CPU cycles (9 us at 16 MHz).
+
+This is a software-read measurement, not a complete
+CPU utilization benchmark against polling.
+
+### Documentation
+
+See [ADC Circular DMA Documentation](docs/ADC_DMA.md)
+for configuration, architecture, implementation
+and experimental results.
