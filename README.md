@@ -673,3 +673,51 @@ CPU utilization benchmark against polling.
 See [ADC Circular DMA Documentation](docs/ADC_DMA.md)
 for configuration, architecture, implementation
 and experimental results.
+
+---
+
+## FreeRTOS — Real-Time Task Scheduling
+
+The Mini-ECU integrates FreeRTOS using CMSIS-RTOS V2
+on the STM32L4R5ZI microcontroller.
+
+The application was migrated from a cooperative
+scheduler to a preemptive task-based architecture.
+
+### Application Tasks
+
+| Task | Priority | Target Period | Function |
+|------|----------|---------------|----------|
+| SensorTask | High | 10 ms | ADC/DMA sensor acquisition |
+| ControlTask | AboveNormal | 20 ms | LED control based on ADC |
+| ConsoleTask | Normal | 5 ms | UART commands and diagnostics |
+
+### Main Features
+
+- Preemptive task scheduling.
+- 1 ms FreeRTOS system tick.
+- Static allocation of application tasks.
+- Periodic scheduling using osDelayUntil().
+- Integration with existing embedded drivers.
+- ADC acquisition using TIM2 and circular DMA.
+- Task monitoring through STM32CubeIDE Debug.
+
+### Hardware Validation
+
+The application was flashed and tested on the
+STM32 NUCLEO-L4R5ZI development board.
+
+The potentiometer successfully controls the LED
+through the ADC/DMA and FreeRTOS application tasks.
+
+Task states and priorities were observed using
+the STM32CubeIDE FreeRTOS debugger.
+
+Additional timing and synchronisation validation
+remains to be completed.
+
+### Technical Documentation
+
+See [FreeRTOS Integration](docs/FREERTOS.md)
+for the architecture, configuration, implementation,
+hardware validation and remaining improvements.
